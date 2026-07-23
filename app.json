@@ -1,0 +1,64 @@
+{
+  "expo": {
+    "name": "ShiftPay",
+    "slug": "shiftpay",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "scheme": "shiftpay",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": true,
+    "icon": "./assets/icon.png",
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#F6F8FB"
+    },
+    "android": {
+      "package": "com.maharaja.shiftpay",
+      "softwareKeyboardLayoutMode": "resize",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#F6F8FB"
+      }
+    },
+    "ios": {
+      "bundleIdentifier": "com.maharaja.shiftpay",
+      "supportsTablet": true
+    },
+    "web": {
+      "bundler": "metro",
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      "expo-router",
+      [
+        "expo-dev-client",
+        {
+          "toolsButton": false,
+          "showMenuAtLaunch": false,
+          "skipOnboarding": true
+        }
+      ],
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "kotlinVersion": "2.3.0"
+          }
+        }
+      ],
+      "./plugins/withAndroidKotlinFix",
+      [
+        "react-native-google-mobile-ads",
+        {
+          "androidAppId": "ca-app-pub-3940256099942544~3347511713",
+          "iosAppId": "ca-app-pub-3940256099942544~1458002511",
+          "delayAppMeasurementInit": true,
+          "optimizeInitialization": true,
+          "optimizeAdLoading": true,
+          "userTrackingUsageDescription": "This identifier is used to deliver and measure ads."
+        }
+      ]
+    ]
+  }
+}
