@@ -9,19 +9,19 @@ import { useApp } from "../src/context/AppContext";
 
 const benefits = [
   {
-    icon: "time-outline",
-    title: "Any shift pattern",
-    description: "Day, evening, and overnight shifts with unpaid breaks.",
+    icon: "wallet-outline",
+    title: "Track every shift",
+    description: "Save hourly, daily, or weekly pay into a complete earnings dashboard.",
   },
   {
-    icon: "trending-up-outline",
-    title: "Flexible overtime",
-    description: "Set regular hours, overtime rates, and a second overtime tier.",
+    icon: "stats-chart-outline",
+    title: "See your earnings grow",
+    description: "Weekly charts, monthly reports, and lifetime totals — all offline.",
   },
   {
     icon: "phone-portrait-outline",
     title: "Private and offline",
-    description: "Your calculations and history stay on your device.",
+    description: "Your shifts and history stay on your device. No account required.",
   },
 ];
 
@@ -30,7 +30,7 @@ export default function OnboardingScreen() {
 
   async function finish() {
     await completeOnboarding();
-    router.replace("/(tabs)/calculator");
+    router.replace("/(tabs)/earnings");
   }
 
   return (
@@ -72,7 +72,7 @@ export default function OnboardingScreen() {
                 marginTop: 12,
               }}
             >
-              ShiftPay estimates regular pay, overtime, breaks, and allowances in seconds.
+              ShiftPay is your offline shift earnings tracker — calculate once, track forever.
             </Text>
 
             <Card style={{ marginTop: 28 }}>

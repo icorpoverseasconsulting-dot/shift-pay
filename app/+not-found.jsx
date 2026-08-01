@@ -12,8 +12,8 @@ export default function NotFoundScreen() {
           icon="compass-outline"
           title="Page not found"
           message="The requested ShiftPay screen does not exist."
-          actionTitle="Open calculator"
-          onAction={() => router.replace("/(tabs)/calculator")}
+          actionTitle="Open earnings"
+          onAction={() => router.replace("/(tabs)/earnings")}
         />
       </Card>
     </Screen>

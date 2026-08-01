@@ -7,7 +7,7 @@ export default function IndexScreen() {
   const { ready, onboardingComplete } = useApp();
   if (!ready) return <LoadingScreen />;
   return onboardingComplete ? (
-    <Redirect href="/(tabs)/calculator" />
+    <Redirect href="/(tabs)/earnings" />
   ) : (
     <Redirect href="/onboarding" />
   );

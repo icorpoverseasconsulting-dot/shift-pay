@@ -45,7 +45,7 @@ function SettingsCard({ children, theme, style }) {
       padded={false}
       style={[
         {
-          borderRadius: 18,
+          borderRadius: 20,
           overflow: "hidden",
           backgroundColor: theme.surface,
           borderColor: theme.border,
@@ -60,20 +60,20 @@ function SettingsCard({ children, theme, style }) {
 }
 
 export default function SettingsScreen() {
-  const { theme, settings, history, clearHistory, isPro } = useApp();
+  const { theme, settings, shifts, clearShifts, isPro } = useApp();
   const insets = useSafeAreaInsets();
 
   function confirmClear() {
-    if (history.length === 0) {
-      Alert.alert("History is empty", "There are no saved calculations to remove.");
+    if (shifts.length === 0) {
+      Alert.alert("History is empty", "There are no saved shifts to remove.");
       return;
     }
     Alert.alert(
-      "Clear all history?",
-      "This permanently removes every saved calculation from this device.",
+      "Clear all shifts?",
+      "This permanently removes every saved shift from this device.",
       [
         { text: "Cancel", style: "cancel" },
-        { text: "Clear", style: "destructive", onPress: clearHistory },
+        { text: "Clear", style: "destructive", onPress: clearShifts },
       ],
     );
   }
@@ -95,13 +95,7 @@ export default function SettingsScreen() {
           paddingBottom: 32 + insets.bottom + 58,
         }}
       >
-        <View
-          style={{
-            flexDirection: "row",
-            alignItems: "flex-start",
-            marginBottom: 2,
-          }}
-        >
+        <View style={{ flexDirection: "row", alignItems: "flex-start", marginBottom: 2 }}>
           <View style={{ flex: 1, paddingRight: 14 }}>
             <Text
               style={{
@@ -121,7 +115,7 @@ export default function SettingsScreen() {
                 marginTop: 6,
               }}
             >
-              Set your defaults and manage ShiftPay on this device.
+              Defaults, statistics, and exports for your earnings tracker.
             </Text>
           </View>
         </View>
@@ -152,6 +146,23 @@ export default function SettingsScreen() {
             subtitle="Use system, light, or dark mode"
             value={appearanceLabel}
             onPress={() => router.push("/appearance")}
+          />
+        </SettingsCard>
+
+        <SectionLabel theme={theme}>Insights</SectionLabel>
+        <SettingsCard theme={theme}>
+          <SettingRow
+            icon="stats-chart-outline"
+            title="Statistics"
+            subtitle="Lifetime shifts, hours, and top OT"
+            onPress={() => router.push("/statistics")}
+          />
+          <SettingsDivider theme={theme} />
+          <SettingRow
+            icon="share-outline"
+            title="Export"
+            subtitle="CSV, PDF, or share report"
+            onPress={() => router.push("/export")}
           />
         </SettingsCard>
 
@@ -188,9 +199,9 @@ export default function SettingsScreen() {
         <SettingsCard theme={theme}>
           <SettingRow
             icon="trash-outline"
-            title="Clear calculation history"
-            subtitle={`${history.length} saved ${
-              history.length === 1 ? "calculation" : "calculations"
+            title="Clear all shifts"
+            subtitle={`${shifts.length} saved ${
+              shifts.length === 1 ? "shift" : "shifts"
             }`}
             danger
             onPress={confirmClear}
@@ -214,7 +225,7 @@ export default function SettingsScreen() {
           <SettingRow
             icon="information-circle-outline"
             title="About ShiftPay"
-            subtitle="1.0.0"
+            subtitle="2.0.0"
             onPress={() => router.push("/about")}
           />
         </SettingsCard>

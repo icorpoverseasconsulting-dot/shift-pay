@@ -10,26 +10,31 @@ import {
 } from "react";
 import { useColorScheme } from "react-native";
 
+import {
+  clearShiftsStorage,
+  loadShifts,
+  persistShifts,
+} from "../storage/shiftsStorage";
+import { FREE_HISTORY_LIMIT, STORAGE_KEYS } from "../storage/keys";
 import { resolveTheme } from "../theme/themes";
 
-const STORAGE_KEYS = {
-  onboarding: "@shiftpay/onboarding",
-  settings: "@shiftpay/settings",
-  history: "@shiftpay/history",
-  pro: "@shiftpay/pro",
-  actionCount: "@shiftpay/action-count",
-};
+export { FREE_HISTORY_LIMIT };
 
-export const FREE_HISTORY_LIMIT = 10;
+function generateShiftId() {
+  return `shift_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+}
 
 export const DEFAULT_SETTINGS = {
   themeMode: "system",
   currencyCode: "INR",
   currencySymbol: "₹",
   defaultHourlyRate: "",
+  defaultDailyRate: "",
+  defaultWeeklyRate: "",
+  defaultWeeklyWorkingDays: "6",
   regularHoursLimit: "8",
   overtimeMultiplier: "1.5",
-  secondTierEnabled: true,
+  secondTierEnabled: false,
   secondTierAfterHours: "12",
   secondTierMultiplier: "2",
   defaultNightAllowance: "0",
@@ -51,7 +56,7 @@ export function AppProvider({ children }) {
   const [ready, setReady] = useState(false);
   const [onboardingComplete, setOnboardingComplete] = useState(false);
   const [settings, setSettings] = useState(DEFAULT_SETTINGS);
-  const [history, setHistory] = useState([]);
+  const [shifts, setShifts] = useState([]);
   const [isPro, setIsPro] = useState(false);
   const [actionCount, setActionCount] = useState(0);
 
@@ -60,13 +65,13 @@ export function AppProvider({ children }) {
 
     async function hydrate() {
       try {
-        const [onboardingValue, settingsValue, historyValue, proValue, countValue] =
+        const [onboardingValue, settingsValue, proValue, countValue, loadedShifts] =
           await Promise.all([
             AsyncStorage.getItem(STORAGE_KEYS.onboarding),
             AsyncStorage.getItem(STORAGE_KEYS.settings),
-            AsyncStorage.getItem(STORAGE_KEYS.history),
             AsyncStorage.getItem(STORAGE_KEYS.pro),
             AsyncStorage.getItem(STORAGE_KEYS.actionCount),
+            loadShifts(),
           ]);
 
         if (!active) return;
@@ -76,8 +81,7 @@ export function AppProvider({ children }) {
           ...DEFAULT_SETTINGS,
           ...safeJsonParse(settingsValue, {}),
         });
-        const storedHistory = safeJsonParse(historyValue, []);
-        setHistory(Array.isArray(storedHistory) ? storedHistory : []);
+        setShifts(Array.isArray(loadedShifts) ? loadedShifts : []);
         setIsPro(proValue === "true");
         setActionCount(Number(countValue || 0));
       } catch (error) {
@@ -117,46 +121,71 @@ export function AppProvider({ children }) {
     });
   }, []);
 
-  const saveCalculation = useCallback(async (record) => {
-    setHistory((current) => {
-      const existing = current.find((item) => item.id === record.id);
-      const nextRecord = existing
-        ? { ...record, createdAt: existing.createdAt, updatedAt: new Date().toISOString() }
-        : record;
-      const next = [
-        nextRecord,
-        ...current.filter((item) => item.id !== record.id),
-      ]
-        .sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt))
-        .slice(0, 100);
-      AsyncStorage.setItem(STORAGE_KEYS.history, JSON.stringify(next)).catch(
-        (error) => console.warn("Unable to save calculation:", error),
+  const saveShift = useCallback(
+    async (record) => {
+      setShifts((current) => {
+        const existing = current.find((item) => item.id === record.id);
+        const nextRecord = existing
+          ? {
+              ...record,
+              createdAt: existing.createdAt,
+              updatedAt: new Date().toISOString(),
+            }
+          : record;
+        const next = [
+          nextRecord,
+          ...current.filter((item) => item.id !== record.id),
+        ]
+          .sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt))
+          .slice(0, 100);
+        persistShifts(next).catch((error) =>
+          console.warn("Unable to save shift:", error),
+        );
+        return next;
+      });
+
+      const nextCount = actionCount + 1;
+      setActionCount(nextCount);
+      AsyncStorage.setItem(STORAGE_KEYS.actionCount, String(nextCount)).catch(
+        () => {},
       );
-      return next;
-    });
 
-    const nextCount = actionCount + 1;
-    setActionCount(nextCount);
-    AsyncStorage.setItem(STORAGE_KEYS.actionCount, String(nextCount)).catch(
-      () => {},
-    );
+      return nextCount;
+    },
+    [actionCount],
+  );
 
-    return nextCount;
-  }, [actionCount]);
-
-  const deleteCalculation = useCallback(async (id) => {
-    setHistory((current) => {
+  const deleteShift = useCallback(async (id) => {
+    setShifts((current) => {
       const next = current.filter((item) => item.id !== id);
-      AsyncStorage.setItem(STORAGE_KEYS.history, JSON.stringify(next)).catch(
-        (error) => console.warn("Unable to delete calculation:", error),
+      persistShifts(next).catch((error) =>
+        console.warn("Unable to delete shift:", error),
       );
       return next;
     });
   }, []);
 
-  const clearHistory = useCallback(async () => {
-    setHistory([]);
-    await AsyncStorage.removeItem(STORAGE_KEYS.history);
+  const duplicateShift = useCallback(
+    async (id) => {
+      const source = shifts.find((item) => item.id === id);
+      if (!source) return null;
+      const now = new Date().toISOString();
+      const copy = {
+        ...source,
+        id: generateShiftId(),
+        shiftName: `${source.shiftName || "Work shift"} (copy)`,
+        createdAt: now,
+        updatedAt: now,
+      };
+      await saveShift(copy);
+      return copy;
+    },
+    [shifts, saveShift],
+  );
+
+  const clearShifts = useCallback(async () => {
+    setShifts([]);
+    await clearShiftsStorage();
   }, []);
 
   const setProStatus = useCallback(async (value) => {
@@ -165,14 +194,14 @@ export function AppProvider({ children }) {
     await AsyncStorage.setItem(STORAGE_KEYS.pro, String(next));
   }, []);
 
-  const getCalculation = useCallback(
-    (id) => history.find((item) => item.id === id) || null,
-    [history],
+  const getShift = useCallback(
+    (id) => shifts.find((item) => item.id === id) || null,
+    [shifts],
   );
 
-  const visibleHistory = useMemo(
-    () => (isPro ? history : history.slice(0, FREE_HISTORY_LIMIT)),
-    [history, isPro],
+  const visibleShifts = useMemo(
+    () => (isPro ? shifts : shifts.slice(0, FREE_HISTORY_LIMIT)),
+    [shifts, isPro],
   );
 
   const value = useMemo(
@@ -183,16 +212,25 @@ export function AppProvider({ children }) {
       settings,
       updateSettings,
       theme,
-      history,
-      visibleHistory,
-      hiddenHistoryCount: Math.max(0, history.length - visibleHistory.length),
-      saveCalculation,
-      deleteCalculation,
-      clearHistory,
-      getCalculation,
+      shifts,
+      visibleShifts,
+      hiddenShiftsCount: Math.max(0, shifts.length - visibleShifts.length),
+      saveShift,
+      deleteShift,
+      duplicateShift,
+      clearShifts,
+      getShift,
       isPro,
       setProStatus,
       actionCount,
+      // Backward-compatible aliases
+      history: shifts,
+      visibleHistory: visibleShifts,
+      hiddenHistoryCount: Math.max(0, shifts.length - visibleShifts.length),
+      saveCalculation: saveShift,
+      deleteCalculation: deleteShift,
+      clearHistory: clearShifts,
+      getCalculation: getShift,
     }),
     [
       ready,
@@ -201,12 +239,13 @@ export function AppProvider({ children }) {
       settings,
       updateSettings,
       theme,
-      history,
-      visibleHistory,
-      saveCalculation,
-      deleteCalculation,
-      clearHistory,
-      getCalculation,
+      shifts,
+      visibleShifts,
+      saveShift,
+      deleteShift,
+      duplicateShift,
+      clearShifts,
+      getShift,
       isPro,
       setProStatus,
       actionCount,

@@ -2,7 +2,7 @@
   "expo": {
     "name": "ShiftPay",
     "slug": "shiftpay",
-    "version": "1.0.0",
+    "version": "2.0.0",
     "orientation": "portrait",
     "scheme": "shiftpay",
     "userInterfaceStyle": "automatic",
@@ -58,7 +58,8 @@
           "optimizeAdLoading": true,
           "userTrackingUsageDescription": "This identifier is used to deliver and measure ads."
         }
-      ]
+      ],
+      "expo-sharing"
     ]
   }
 }

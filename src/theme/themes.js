@@ -19,6 +19,7 @@ export const lightTheme = {
   dangerSoft: "#FDECEC",
   tabBar: "#FFFFFF",
   overlay: "rgba(16, 24, 40, 0.45)",
+  radius: 20,
 };
 
 export const darkTheme = {
@@ -42,6 +43,7 @@ export const darkTheme = {
   dangerSoft: "#4A1F23",
   tabBar: "#111B2E",
   overlay: "rgba(0, 0, 0, 0.62)",
+  radius: 20,
 };
 
 export function resolveTheme(mode, systemColorScheme) {

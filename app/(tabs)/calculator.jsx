@@ -20,13 +20,14 @@ import Card from "../../src/components/Card";
 import CurrencyPicker from "../../src/components/CurrencyPicker";
 import FormField from "../../src/components/FormField";
 import MonthCalendar from "../../src/components/MonthCalendar";
-import PickerField from "../../src/components/PickerField";
+import PayTypeControl from "../../src/components/PayTypeControl";
 import Screen from "../../src/components/Screen";
 import SectionTitle from "../../src/components/SectionTitle";
 import { useApp } from "../../src/context/AppContext";
 import {
-  calculateShift,
-  createCalculationRecord,
+  calculateShiftPay,
+  createShiftRecord,
+  parseTimeToMinutes,
 } from "../../src/features/shift-calculator/engine";
 import {
   formatDate,
@@ -37,33 +38,136 @@ import {
   toTimeString,
 } from "../../src/utils/formatters";
 
+function hoursFromStartEnd(startTime, endTime) {
+  try {
+    const startMinutes = parseTimeToMinutes(startTime);
+    const endMinutes = parseTimeToMinutes(endTime);
+    const grossMinutes =
+      endMinutes <= startMinutes
+        ? endMinutes + 24 * 60 - startMinutes
+        : endMinutes - startMinutes;
+    const hours = grossMinutes / 60;
+    const whole = Math.floor(hours);
+    const mins = Math.round((hours - whole) * 60);
+    if (mins === 0) return String(whole);
+    return String(Math.round(hours * 100) / 100);
+  } catch {
+    return "8";
+  }
+}
+
 function createInitialForm(settings) {
   const now = new Date();
   const start = new Date(now);
   start.setHours(9, 0, 0, 0);
   const end = new Date(now);
   end.setHours(17, 0, 0, 0);
+  const startTime = toTimeString(start);
+  const endTime = toTimeString(end);
   return {
-    label: "",
+    payType: "hourly",
+    shiftName: "",
     date: toDateKey(now),
-    useDateRange: false,
+    isMultiDay: false,
     rangeEndDate: toDateKey(now),
-    startTime: toTimeString(start),
-    endTime: toTimeString(end),
+    startTime,
+    endTime,
     hourlyRate: settings.defaultHourlyRate,
-    breakMinutes: "",
+    dailyRate: settings.defaultDailyRate || "",
+    weeklyRate: settings.defaultWeeklyRate || "",
+    weeklyWorkingDays: settings.defaultWeeklyWorkingDays || "6",
+    daysWorked: "1",
+    breakMinutes: "0",
     regularHoursLimit: settings.regularHoursLimit,
     overtimeMultiplier: settings.overtimeMultiplier,
-    secondTierEnabled: settings.secondTierEnabled,
+    secondTierEnabled: false,
     secondTierAfterHours: settings.secondTierAfterHours,
     secondTierMultiplier: settings.secondTierMultiplier,
-    nightAllowance: "",
+    nightAllowance: "0",
     currencySymbol: settings.currencySymbol,
     currencyCode: settings.currencyCode,
+    otEnabled: true,
+    overtimeMode: "automatic",
+    overtimeHours: "",
+    overtimeRate: "",
+    totalHoursWorked: hoursFromStartEnd(startTime, endTime),
   };
 }
 
-function IconChip({ name, theme, children }) {
+function formFromShift(shift, settings) {
+  return {
+    payType: shift.payType || "hourly",
+    shiftName: shift.shiftName || "",
+    date: shift.date,
+    isMultiDay: Boolean(shift.isMultiDay),
+    rangeEndDate: shift.rangeEndDate || shift.date,
+    startTime: shift.startTime || "09:00",
+    endTime: shift.endTime || "17:00",
+    hourlyRate: shift.hourlyRate ? String(shift.hourlyRate) : "",
+    dailyRate: shift.dailyRate ? String(shift.dailyRate) : "",
+    weeklyRate: shift.weeklyRate ? String(shift.weeklyRate) : "",
+    weeklyWorkingDays: String(shift.weeklyWorkingDays || 6),
+    daysWorked: String(shift.daysWorked || 1),
+    breakMinutes: "0",
+    regularHoursLimit: String(
+      shift.overtimeRule?.regularHoursLimit ||
+        shift.normalHours ||
+        settings.regularHoursLimit,
+    ),
+    overtimeMultiplier: String(
+      shift.overtimeRule?.overtimeMultiplier || settings.overtimeMultiplier,
+    ),
+    secondTierEnabled: false,
+    secondTierAfterHours: String(
+      shift.overtimeRule?.secondTierAfterHours || settings.secondTierAfterHours,
+    ),
+    secondTierMultiplier: String(
+      shift.overtimeRule?.secondTierMultiplier || settings.secondTierMultiplier,
+    ),
+    nightAllowance: "0",
+    currencySymbol: shift.currency || settings.currencySymbol,
+    currencyCode: shift.currencyCode || settings.currencyCode,
+    otEnabled: shift.otEnabled !== false,
+    overtimeMode: shift.overtimeMode || "automatic",
+    overtimeHours:
+      Number(shift.overtimeHours || 0) === 0 ? "" : String(shift.overtimeHours),
+    overtimeRate:
+      Number(shift.overtimeRate || 0) === 0 ? "" : String(shift.overtimeRate),
+    totalHoursWorked: String(shift.totalHoursWorked || shift.totalHours || "8"),
+  };
+}
+
+function buildCalcInput(form) {
+  const overtimeMode = form.overtimeMode || "automatic";
+  return {
+    ...form,
+    label: form.shiftName.trim(),
+    shiftName: form.shiftName.trim(),
+    currency: form.currencySymbol,
+    useDateRange: form.isMultiDay,
+    hourlyRate: Number(form.hourlyRate || 0),
+    dailyRate: Number(form.dailyRate || 0),
+    weeklyRate: Number(form.weeklyRate || 0),
+    weeklyWorkingDays: Number(form.weeklyWorkingDays || 6),
+    daysWorked: Number(form.daysWorked || 1),
+    breakMinutes: 0,
+    regularHoursLimit: Number(form.regularHoursLimit),
+    normalHours: Number(form.regularHoursLimit),
+    overtimeMultiplier: Number(form.overtimeMultiplier),
+    secondTierEnabled: false,
+    secondTierAfterHours: Number(form.secondTierAfterHours),
+    secondTierMultiplier: Number(form.secondTierMultiplier),
+    nightAllowance: 0,
+    overtimeHours: Number(form.overtimeHours || 0),
+    overtimeRate: Number(form.overtimeRate || 0),
+    totalHoursWorked:
+      overtimeMode === "automatic" ? Number(form.totalHoursWorked || 0) : undefined,
+    otEnabled: Boolean(form.otEnabled),
+    overtimeMode,
+  };
+}
+
+function IconChip({ name, theme }) {
   return (
     <View
       style={{
@@ -77,7 +181,7 @@ function IconChip({ name, theme, children }) {
         flexShrink: 0,
       }}
     >
-      {children || <Ionicons name={name} size={18} color={theme.primary} />}
+      <Ionicons name={name} size={18} color={theme.primary} />
     </View>
   );
 }
@@ -127,7 +231,7 @@ function TimeField({ label, value, onPress, theme }) {
   );
 }
 
-function StickyFooter({ theme, children, bottomInset = 0 }) {
+function StickyFooter({ theme, children }) {
   return (
     <View
       style={{
@@ -136,7 +240,7 @@ function StickyFooter({ theme, children, bottomInset = 0 }) {
         backgroundColor: theme.surface,
         paddingHorizontal: 16,
         paddingTop: 12,
-        paddingBottom: 12 + Math.max(bottomInset, 0),
+        paddingBottom: 12,
       }}
     >
       {children}
@@ -144,19 +248,54 @@ function StickyFooter({ theme, children, bottomInset = 0 }) {
   );
 }
 
+function Segmented({ options, value, onChange, theme }) {
+  return (
+    <View
+      style={{
+        flexDirection: "row",
+        backgroundColor: theme.surfaceMuted,
+        borderRadius: 12,
+        padding: 3,
+        marginTop: 8,
+      }}
+    >
+      {options.map((option) => {
+        const active = value === option.key;
+        return (
+          <Pressable
+            key={option.key}
+            onPress={() => onChange(option.key)}
+            style={{
+              flex: 1,
+              minHeight: 36,
+              borderRadius: 10,
+              alignItems: "center",
+              justifyContent: "center",
+              backgroundColor: active ? theme.primary : "transparent",
+            }}
+          >
+            <Text
+              style={{
+                color: active ? "#FFFFFF" : theme.textSecondary,
+                fontSize: 12,
+                fontWeight: "800",
+              }}
+            >
+              {option.label}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
 export default function CalculatorScreen() {
   const params = useLocalSearchParams();
   const editId = typeof params.edit === "string" ? params.edit : null;
-  const {
-    theme,
-    settings,
-    getCalculation,
-    saveCalculation,
-    isPro,
-  } = useApp();
+  const { theme, settings, getShift, saveShift, isPro } = useApp();
   const { showInterstitialAfterAction } = useAds();
   const scrollRef = useRef(null);
-  const paySectionY = useRef(0);
   const [form, setForm] = useState(() => createInitialForm(settings));
   const [errors, setErrors] = useState({});
   const [picker, setPicker] = useState(null);
@@ -169,81 +308,50 @@ export default function CalculatorScreen() {
   });
 
   const editRecord = useMemo(
-    () => (editId ? getCalculation(editId) : null),
-    [editId, getCalculation],
+    () => (editId ? getShift(editId) : null),
+    [editId, getShift],
   );
 
   const selectedDateLabel = formatDate(fromDateKey(form.date));
   const isTodaySelected = form.date === toDateKey(new Date());
   const keyboardOpen = keyboardHeight > 0;
   const calendarScrollPadding = 120;
-  const detailsScrollPadding = keyboardOpen ? keyboardHeight + 24 : 120;
+  const detailsScrollPadding = keyboardOpen ? keyboardHeight + 24 : 140;
+
+  const derivedDailyRate = useMemo(() => {
+    const weekly = Number(form.weeklyRate || 0);
+    const days = Number(form.weeklyWorkingDays || 0);
+    if (!weekly || !days) return 0;
+    return weekly / days;
+  }, [form.weeklyRate, form.weeklyWorkingDays]);
 
   useEffect(() => {
     if (step !== "details") {
       setKeyboardHeight(0);
       return undefined;
     }
-
     const showEvent = Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow";
     const hideEvent = Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide";
-
     const showSub = Keyboard.addListener(showEvent, (event) => {
       setKeyboardHeight(event.endCoordinates.height);
     });
-    const hideSub = Keyboard.addListener(hideEvent, () => {
-      setKeyboardHeight(0);
-    });
-
+    const hideSub = Keyboard.addListener(hideEvent, () => setKeyboardHeight(0));
     return () => {
       showSub.remove();
       hideSub.remove();
     };
   }, [step]);
 
-  function scrollToPaySection() {
-    setTimeout(
-      () => {
-        scrollRef.current?.scrollTo({
-          y: Math.max(paySectionY.current - 32, 0),
-          animated: true,
-        });
-      },
-      Platform.OS === "ios" ? 80 : 200,
-    );
-  }
-
   useEffect(() => {
     if (!editRecord) return;
-    setForm({
-      ...editRecord.input,
-      label: editRecord.label,
-      useDateRange: Boolean(editRecord.input.useDateRange),
-      rangeEndDate: editRecord.input.rangeEndDate || editRecord.input.date,
-      currencySymbol:
-        editRecord.input.currencySymbol || settings.currencySymbol,
-      currencyCode: editRecord.input.currencyCode || settings.currencyCode,
-      hourlyRate: String(editRecord.input.hourlyRate),
-      breakMinutes:
-        Number(editRecord.input.breakMinutes || 0) === 0
-          ? ""
-          : String(editRecord.input.breakMinutes),
-      regularHoursLimit: String(editRecord.input.regularHoursLimit),
-      overtimeMultiplier: String(editRecord.input.overtimeMultiplier),
-      secondTierAfterHours: String(editRecord.input.secondTierAfterHours),
-      secondTierMultiplier: String(editRecord.input.secondTierMultiplier),
-      nightAllowance:
-        Number(editRecord.input.nightAllowance || 0) === 0
-          ? ""
-          : String(editRecord.input.nightAllowance || 0),
-    });
+    setForm(formFromShift(editRecord, settings));
     setErrors({});
     setStep("details");
-    const dateValue = fromDateKey(editRecord.input.date || editRecord.date);
+    const dateValue = fromDateKey(editRecord.date);
     setVisibleMonth(
       new Date(dateValue.getFullYear(), dateValue.getMonth(), 1, 12, 0, 0, 0),
     );
-  }, [editRecord, settings.currencyCode, settings.currencySymbol]);
+  }, [editRecord, settings]);
 
   useEffect(() => {
     if (editId) return;
@@ -253,14 +361,21 @@ export default function CalculatorScreen() {
       currencyCode: settings.currencyCode,
       hourlyRate:
         current.hourlyRate === "" ? settings.defaultHourlyRate : current.hourlyRate,
+      dailyRate:
+        current.dailyRate === ""
+          ? settings.defaultDailyRate || ""
+          : current.dailyRate,
+      weeklyRate:
+        current.weeklyRate === ""
+          ? settings.defaultWeeklyRate || ""
+          : current.weeklyRate,
+      weeklyWorkingDays:
+        current.weeklyWorkingDays || settings.defaultWeeklyWorkingDays || "6",
       regularHoursLimit: settings.regularHoursLimit,
       overtimeMultiplier: settings.overtimeMultiplier,
-      secondTierEnabled: settings.secondTierEnabled,
+      secondTierEnabled: false,
       secondTierAfterHours: settings.secondTierAfterHours,
       secondTierMultiplier: settings.secondTierMultiplier,
-      useDateRange: current.useDateRange || false,
-      rangeEndDate: current.rangeEndDate || current.date,
-      nightAllowance: current.nightAllowance,
     }));
   }, [editId, settings]);
 
@@ -284,7 +399,7 @@ export default function CalculatorScreen() {
     setForm((current) => ({
       ...current,
       date: dateKey,
-      rangeEndDate: current.useDateRange ? current.rangeEndDate || dateKey : dateKey,
+      rangeEndDate: dateKey,
     }));
     setVisibleMonth(
       new Date(dateValue.getFullYear(), dateValue.getMonth(), 1, 12, 0, 0, 0),
@@ -311,40 +426,56 @@ export default function CalculatorScreen() {
   function handlePickerChange(event, value) {
     if (Platform.OS === "android") setPicker(null);
     if (event.type === "dismissed" || !value) return;
-    if (picker === "dateTo") updateField("rangeEndDate", toDateKey(value));
-    if (picker === "start") updateField("startTime", toTimeString(value));
-    if (picker === "end") updateField("endTime", toTimeString(value));
+    if (picker === "start") {
+      const nextStart = toTimeString(value);
+      setForm((current) => ({
+        ...current,
+        startTime: nextStart,
+        totalHoursWorked: hoursFromStartEnd(nextStart, current.endTime),
+      }));
+      if (errors.startTime || errors.totalHoursWorked) {
+        setErrors((current) => ({
+          ...current,
+          startTime: undefined,
+          totalHoursWorked: undefined,
+        }));
+      }
+    }
+    if (picker === "end") {
+      const nextEnd = toTimeString(value);
+      setForm((current) => ({
+        ...current,
+        endTime: nextEnd,
+        totalHoursWorked: hoursFromStartEnd(current.startTime, nextEnd),
+      }));
+      if (errors.endTime || errors.totalHoursWorked) {
+        setErrors((current) => ({
+          ...current,
+          endTime: undefined,
+          totalHoursWorked: undefined,
+        }));
+      }
+    }
   }
 
   async function calculate() {
     setSaving(true);
     setErrors({});
     try {
-      if (form.useDateRange) {
-        const from = fromDateKey(form.date).getTime();
-        const to = fromDateKey(form.rangeEndDate).getTime();
-        if (to < from) {
-          setErrors({
-            general: "Range end date must be the same as or after the shift date.",
-          });
-          return;
-        }
+      if (
+        form.otEnabled &&
+        form.overtimeMode === "automatic" &&
+        !(Number(form.totalHoursWorked) > 0)
+      ) {
+        setErrors({
+          totalHoursWorked: "Enter total hours worked greater than 0.",
+        });
+        return;
       }
-      const input = {
-        ...form,
-        label: form.label.trim(),
-        date: form.date,
-        hourlyRate: Number(form.hourlyRate),
-        breakMinutes: Number(form.breakMinutes || 0),
-        regularHoursLimit: Number(form.regularHoursLimit),
-        overtimeMultiplier: Number(form.overtimeMultiplier),
-        secondTierAfterHours: Number(form.secondTierAfterHours),
-        secondTierMultiplier: Number(form.secondTierMultiplier),
-        nightAllowance: Number(form.nightAllowance || 0),
-      };
-      const result = calculateShift(input);
-      const record = createCalculationRecord(input, result, editId);
-      const actionIndex = await saveCalculation(record);
+      const input = buildCalcInput(form);
+      const result = calculateShiftPay(input);
+      const record = createShiftRecord(input, result, editId);
+      const actionIndex = await saveShift(record);
       showInterstitialAfterAction(actionIndex, () => {
         router.push({ pathname: "/result", params: { id: record.id } });
         if (!editId) {
@@ -361,6 +492,8 @@ export default function CalculatorScreen() {
       setSaving(false);
     }
   }
+
+  const showTimes = form.payType !== "weekly";
 
   return (
     <Screen edges={["top", "left", "right"]}>
@@ -419,13 +552,7 @@ export default function CalculatorScreen() {
                 onSelectDate={(dateKey) => selectDate(dateKey)}
               />
 
-              <View
-                style={{
-                  marginTop: 14,
-                  flexDirection: "row",
-                  alignItems: "center",
-                }}
-              >
+              <View style={{ marginTop: 14, flexDirection: "row", alignItems: "center" }}>
                 <View
                   style={{
                     flex: 1,
@@ -451,18 +578,12 @@ export default function CalculatorScreen() {
                     Selected
                   </Text>
                   <Text
-                    style={{
-                      color: theme.text,
-                      fontSize: 15,
-                      fontWeight: "800",
-                      marginTop: 2,
-                    }}
+                    style={{ color: theme.text, fontSize: 15, fontWeight: "800", marginTop: 2 }}
                     numberOfLines={1}
                   >
                     {selectedDateLabel}
                   </Text>
                 </View>
-
                 <Pressable onPress={() => selectDate(toDateKey(new Date()))}>
                   <View
                     style={{
@@ -470,37 +591,22 @@ export default function CalculatorScreen() {
                       borderRadius: 16,
                       borderWidth: 1,
                       borderColor: isTodaySelected ? theme.primary : theme.border,
-                      backgroundColor: isTodaySelected
-                        ? theme.primarySoft
-                        : theme.surface,
+                      backgroundColor: isTodaySelected ? theme.primarySoft : theme.surface,
                       paddingHorizontal: 14,
                       alignItems: "center",
                       justifyContent: "center",
                     }}
                   >
-                    <Ionicons
-                      name="today-outline"
-                      size={18}
-                      color={theme.primary}
-                      style={{ marginBottom: 2 }}
-                    />
-                    <Text
-                      style={{
-                        color: theme.primary,
-                        fontSize: 12,
-                        fontWeight: "800",
-                      }}
-                    >
+                    <Ionicons name="today-outline" size={18} color={theme.primary} />
+                    <Text style={{ color: theme.primary, fontSize: 12, fontWeight: "800" }}>
                       Today
                     </Text>
                   </View>
                 </Pressable>
               </View>
-
               <BannerAdSlot />
             </ScrollView>
-
-            <StickyFooter theme={theme} bottomInset={0}>
+            <StickyFooter theme={theme}>
               <AppButton
                 title="Continue"
                 onPress={continueToDetails}
@@ -521,19 +627,8 @@ export default function CalculatorScreen() {
                 paddingBottom: detailsScrollPadding,
               }}
             >
-              <View
-                style={{
-                  flexDirection: "row",
-                  alignItems: "center",
-                  marginBottom: 16,
-                }}
-              >
-                <Pressable
-                  onPress={backToCalendar}
-                  accessibilityRole="button"
-                  accessibilityLabel="Go back"
-                  hitSlop={8}
-                >
+              <View style={{ flexDirection: "row", alignItems: "center", marginBottom: 16 }}>
+                <Pressable onPress={backToCalendar} hitSlop={8}>
                   <View
                     style={{
                       width: 40,
@@ -559,21 +654,22 @@ export default function CalculatorScreen() {
                     {selectedDateLabel}
                   </Text>
                 </View>
-                {!editId ? (
-                  <Pressable onPress={backToCalendar} hitSlop={8}>
-                    <Text style={{ color: theme.primary, fontSize: 13, fontWeight: "800" }}>
-                      Change date
-                    </Text>
-                  </Pressable>
-                ) : null}
               </View>
 
-              <SectionTitle style={{ marginTop: 4 }}>Schedule</SectionTitle>
-              <Card>
+              <Card style={{ borderRadius: 20 }}>
+                <PayTypeControl
+                  value={form.payType}
+                  onChange={(value) => {
+                    updateField("payType", value);
+                    if (value === "daily" || value === "weekly") {
+                      updateField("overtimeMode", "manual");
+                    }
+                  }}
+                />
                 <FormField
                   label="Shift name"
-                  value={form.label}
-                  onChangeText={(value) => updateField("label", value)}
+                  value={form.shiftName}
+                  onChangeText={(value) => updateField("shiftName", value)}
                   placeholder="Optional"
                   autoCapitalize="sentences"
                   maxLength={60}
@@ -581,57 +677,63 @@ export default function CalculatorScreen() {
                     <Ionicons name="clipboard-outline" size={16} color={theme.primary} />
                   }
                 />
+              </Card>
 
-                <ToggleRow
-                  title="Multi-day range"
-                  value={form.useDateRange}
-                  onValueChange={(value) => updateField("useDateRange", value)}
-                  theme={theme}
-                />
-
-                {form.useDateRange ? (
-                  <View style={{ marginTop: 12 }}>
-                    <PickerField
-                      label="Ends on"
-                      value={formatDate(fromDateKey(form.rangeEndDate))}
-                      icon="calendar-outline"
-                      onPress={() => setPicker("dateTo")}
+              <SectionTitle style={{ marginTop: 16 }}>Schedule</SectionTitle>
+              <Card style={{ borderRadius: 20 }}>
+                {showTimes ? (
+                  <View style={{ flexDirection: "row" }}>
+                    <TimeField
+                      label="Start"
+                      value={formatTime(fromTimeString(form.startTime))}
+                      onPress={() => setPicker("start")}
+                      theme={theme}
+                    />
+                    <View style={{ width: 12 }} />
+                    <TimeField
+                      label="End"
+                      value={formatTime(fromTimeString(form.endTime))}
+                      onPress={() => setPicker("end")}
+                      theme={theme}
                     />
                   </View>
                 ) : null}
 
-                <View
-                  style={{ height: 1, backgroundColor: theme.border, marginVertical: 14 }}
-                />
-
-                <View style={{ flexDirection: "row" }}>
-                  <TimeField
-                    label="Start"
-                    value={formatTime(fromTimeString(form.startTime))}
-                    onPress={() => setPicker("start")}
-                    theme={theme}
-                  />
-                  <View style={{ width: 12 }} />
-                  <TimeField
-                    label="End"
-                    value={formatTime(fromTimeString(form.endTime))}
-                    onPress={() => setPicker("end")}
-                    theme={theme}
-                  />
-                </View>
+                {form.payType === "weekly" ? (
+                  <View style={{ marginTop: showTimes ? 14 : 0 }}>
+                    <FormField
+                      label="Working days (contract)"
+                      value={form.weeklyWorkingDays}
+                      onChangeText={(value) => updateField("weeklyWorkingDays", value)}
+                      keyboardType="decimal-pad"
+                      placeholder="e.g. 6"
+                      error={errors.weeklyWorkingDays}
+                      leftIcon={
+                        <Ionicons name="calendar-outline" size={16} color={theme.primary} />
+                      }
+                    />
+                    <FormField
+                      label="Days worked"
+                      value={form.daysWorked}
+                      onChangeText={(value) => updateField("daysWorked", value)}
+                      keyboardType="decimal-pad"
+                      placeholder="e.g. 5"
+                      error={errors.daysWorked}
+                      leftIcon={
+                        <Ionicons name="checkmark-done-outline" size={16} color={theme.primary} />
+                      }
+                    />
+                  </View>
+                ) : null}
               </Card>
 
               <SectionTitle>Pay</SectionTitle>
-              <View
-                onLayout={(event) => {
-                  paySectionY.current = event.nativeEvent.layout.y;
-                }}
-              >
-                <Card>
-                  <CurrencyPicker
-                    currencyCode={form.currencyCode}
-                    onSelect={selectCurrency}
-                  />
+              <Card style={{ borderRadius: 20 }}>
+                <CurrencyPicker
+                  currencyCode={form.currencyCode}
+                  onSelect={selectCurrency}
+                />
+                {form.payType === "hourly" ? (
                   <FormField
                     label="Hourly rate"
                     value={form.hourlyRate}
@@ -639,91 +741,176 @@ export default function CalculatorScreen() {
                     placeholder="Enter amount"
                     keyboardType="decimal-pad"
                     error={errors.hourlyRate}
-                    onFocus={scrollToPaySection}
                     leftIcon={
                       <Text style={{ color: theme.primary, fontSize: 16, fontWeight: "800" }}>
                         {form.currencySymbol}
                       </Text>
                     }
                   />
+                ) : null}
+                {form.payType === "daily" ? (
                   <FormField
-                    label="Unpaid break"
-                    value={form.breakMinutes}
-                    onChangeText={(value) => updateField("breakMinutes", value)}
-                    placeholder="Minutes (optional)"
-                    keyboardType="number-pad"
-                    suffix="min"
-                    error={errors.breakMinutes}
-                    onFocus={scrollToPaySection}
-                    leftIcon={<Ionicons name="time-outline" size={16} color={theme.primary} />}
-                  />
-                  <FormField
-                    label="Night allowance"
-                    value={form.nightAllowance}
-                    onChangeText={(value) => updateField("nightAllowance", value)}
-                    placeholder="Amount (optional)"
+                    label="Daily pay"
+                    value={form.dailyRate}
+                    onChangeText={(value) => updateField("dailyRate", value)}
+                    placeholder="e.g. 1800"
                     keyboardType="decimal-pad"
-                    error={errors.nightAllowance}
-                    onFocus={scrollToPaySection}
+                    error={errors.dailyRate}
                     leftIcon={
                       <Text style={{ color: theme.primary, fontSize: 16, fontWeight: "800" }}>
                         {form.currencySymbol}
                       </Text>
                     }
                   />
-                </Card>
-              </View>
-
-              <SectionTitle>Overtime</SectionTitle>
-              <Card padded={false}>
-                <Pressable onPress={() => router.push("/overtime-rules")}>
-                  <View
-                    style={{
-                      flexDirection: "row",
-                      alignItems: "center",
-                      paddingHorizontal: 14,
-                      paddingVertical: 14,
-                    }}
-                  >
-                    <IconChip name="trending-up-outline" theme={theme} />
-                    <View style={{ flex: 1, minWidth: 0, paddingRight: 8 }}>
-                      <Text style={{ color: theme.text, fontSize: 15, fontWeight: "800" }}>
-                        Rules
-                      </Text>
+                ) : null}
+                {form.payType === "weekly" ? (
+                  <>
+                    <FormField
+                      label="Weekly salary"
+                      value={form.weeklyRate}
+                      onChangeText={(value) => updateField("weeklyRate", value)}
+                      placeholder="e.g. 18000"
+                      keyboardType="decimal-pad"
+                      error={errors.weeklyRate}
+                      leftIcon={
+                        <Text style={{ color: theme.primary, fontSize: 16, fontWeight: "800" }}>
+                          {form.currencySymbol}
+                        </Text>
+                      }
+                    />
+                    {derivedDailyRate > 0 ? (
                       <Text
                         style={{
                           color: theme.textSecondary,
                           fontSize: 12,
-                          marginTop: 2,
+                          marginBottom: 10,
+                          marginTop: -4,
                         }}
-                        numberOfLines={1}
                       >
-                        After {form.regularHoursLimit}h: {form.overtimeMultiplier}×
-                        {form.secondTierEnabled
-                          ? ` · ${form.secondTierAfterHours}h: ${form.secondTierMultiplier}×`
-                          : ""}
+                        Derived daily rate: {form.currencySymbol}
+                        {derivedDailyRate.toFixed(2)}
                       </Text>
-                    </View>
-                    <Ionicons name="chevron-forward" size={18} color={theme.textMuted} />
-                  </View>
-                </Pressable>
+                    ) : null}
+                  </>
+                ) : null}
+              </Card>
 
-                <View
-                  style={{
-                    height: 1,
-                    backgroundColor: theme.border,
-                    marginLeft: 62,
-                  }}
-                />
-
+              <SectionTitle>Overtime</SectionTitle>
+              <Card style={{ borderRadius: 20 }} padded={false}>
                 <View style={{ paddingHorizontal: 14, paddingVertical: 12 }}>
                   <ToggleRow
-                    title="Second overtime tier"
-                    value={form.secondTierEnabled}
-                    onValueChange={(value) => updateField("secondTierEnabled", value)}
+                    title="OT Enabled"
+                    value={form.otEnabled}
+                    onValueChange={(value) => updateField("otEnabled", value)}
                     theme={theme}
                   />
+                  {form.otEnabled ? (
+                    <>
+                      <Text
+                        style={{
+                          color: theme.textMuted,
+                          fontSize: 12,
+                          fontWeight: "700",
+                          marginTop: 8,
+                        }}
+                      >
+                        OT Mode
+                      </Text>
+                      <Segmented
+                        theme={theme}
+                        value={form.overtimeMode}
+                        onChange={(value) => updateField("overtimeMode", value)}
+                        options={[
+                          { key: "automatic", label: "Automatic" },
+                          { key: "manual", label: "Manual" },
+                        ]}
+                      />
+                    </>
+                  ) : null}
                 </View>
+
+                {form.otEnabled && form.overtimeMode === "automatic" ? (
+                  <>
+                    <View style={{ height: 1, backgroundColor: theme.border, marginLeft: 14 }} />
+                    <Pressable onPress={() => router.push("/overtime-rules")}>
+                      <View
+                        style={{
+                          flexDirection: "row",
+                          alignItems: "center",
+                          paddingHorizontal: 14,
+                          paddingVertical: 14,
+                        }}
+                      >
+                        <IconChip name="trending-up-outline" theme={theme} />
+                        <View style={{ flex: 1, minWidth: 0, paddingRight: 8 }}>
+                          <Text style={{ color: theme.text, fontSize: 15, fontWeight: "800" }}>
+                            Rules
+                          </Text>
+                          <Text
+                            style={{ color: theme.textSecondary, fontSize: 12, marginTop: 2 }}
+                            numberOfLines={1}
+                          >
+                            After {form.regularHoursLimit}h: {form.overtimeMultiplier}×
+                          </Text>
+                        </View>
+                        <Ionicons name="chevron-forward" size={18} color={theme.textMuted} />
+                      </View>
+                    </Pressable>
+                    <View style={{ paddingHorizontal: 14, paddingBottom: 14 }}>
+                      <FormField
+                        label="Total hours worked"
+                        value={form.totalHoursWorked}
+                        onChangeText={(value) => updateField("totalHoursWorked", value)}
+                        placeholder="e.g. 10"
+                        keyboardType="decimal-pad"
+                        suffix="hours"
+                        error={errors.totalHoursWorked}
+                        leftIcon={
+                          <Ionicons name="time-outline" size={16} color={theme.primary} />
+                        }
+                      />
+                      <Text
+                        style={{
+                          color: theme.textSecondary,
+                          fontSize: 12,
+                          lineHeight: 18,
+                          marginTop: -4,
+                        }}
+                      >
+                        Hours beyond {form.regularHoursLimit || 8}h are paid as OT at{" "}
+                        {form.overtimeMultiplier || 1.5}×. Example: worked 10h → enter 10
+                        (2h OT).
+                      </Text>
+                    </View>
+                  </>
+                ) : null}
+
+                {form.otEnabled && form.overtimeMode === "manual" ? (
+                  <View style={{ paddingHorizontal: 14, paddingBottom: 14 }}>
+                    <FormField
+                      label="OT Hours"
+                      value={form.overtimeHours}
+                      onChangeText={(value) => updateField("overtimeHours", value)}
+                      placeholder="e.g. 2"
+                      keyboardType="decimal-pad"
+                      error={errors.overtimeHours}
+                      leftIcon={<Ionicons name="timer-outline" size={16} color={theme.primary} />}
+                    />
+                    <FormField
+                      label="OT Rate per Hour"
+                      value={form.overtimeRate}
+                      onChangeText={(value) => updateField("overtimeRate", value)}
+                      placeholder="e.g. 350"
+                      keyboardType="decimal-pad"
+                      error={errors.overtimeRate}
+                      leftIcon={
+                        <Text style={{ color: theme.primary, fontSize: 16, fontWeight: "800" }}>
+                          {form.currencySymbol}
+                        </Text>
+                      }
+                    />
+                  </View>
+                ) : null}
               </Card>
 
               {errors.general ? (
@@ -745,9 +932,9 @@ export default function CalculatorScreen() {
             </ScrollView>
 
             {!keyboardOpen ? (
-              <StickyFooter theme={theme} bottomInset={0}>
+              <StickyFooter theme={theme}>
                 <AppButton
-                  title={editId ? "Save changes" : "Calculate pay"}
+                  title={editId ? "Save changes" : "Calculate"}
                   onPress={calculate}
                   loading={saving}
                   icon={<Ionicons name="calculator-outline" size={20} color="#FFFFFF" />}
@@ -759,12 +946,8 @@ export default function CalculatorScreen() {
 
         {picker ? (
           <DateTimePicker
-            value={
-              picker === "dateTo"
-                ? fromDateKey(form.rangeEndDate)
-                : fromTimeString(picker === "start" ? form.startTime : form.endTime)
-            }
-            mode={picker === "dateTo" ? "date" : "time"}
+            value={fromTimeString(picker === "start" ? form.startTime : form.endTime)}
+            mode="time"
             is24Hour={false}
             onChange={handlePickerChange}
           />
